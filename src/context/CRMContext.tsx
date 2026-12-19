@@ -107,6 +107,7 @@ interface CRMContextValue {
   isLoading: boolean;
   authEmail: string | null;
   signInWithSupabase: (email: string, password: string) => Promise<string | null>;
+  signUpWithSupabase: (email: string, password: string, fullName: string) => Promise<string | null>;
   signOutSupabase: () => Promise<void>;
   switchPreviewRole: (role: UserRole) => void;
   canAccessSection: (section: NavSection) => boolean;
@@ -361,6 +362,24 @@ export const CRMProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const { error } = await supabase.auth.signInWithPassword({ email, password });
     if (error) return error.message;
     await fetchSupabaseData();
+    return null;
+  };
+
+  const signUpWithSupabase = async (
+    email: string,
+    password: string,
+    fullName: string
+  ): Promise<string | null> => {
+    if (!supabase) return 'Supabase is not configured.';
+    const { data, error } = await supabase.auth.signUp({
+      email,
+      password,
+      options: { data: { full_name: fullName } },
+    });
+    if (error) return error.message;
+    if (data.session) {
+      await fetchSupabaseData();
+    }
     return null;
   };
 
@@ -1349,6 +1368,7 @@ export const CRMProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         isLoading,
         authEmail,
         signInWithSupabase,
+        signUpWithSupabase,
         signOutSupabase,
         switchPreviewRole,
         canAccessSection,

@@ -14,18 +14,31 @@ import { ReportsDocumentsView } from './components/reports/ReportsDocumentsView'
 import { SettingsView } from './components/settings/SettingsView';
 
 const SupabaseLoginGate: React.FC = () => {
-  const { signInWithSupabase } = useCRM();
+  const { signInWithSupabase, signUpWithSupabase } = useCRM();
+  const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signin');
+  const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSubmitting(true);
     setError(null);
-    const err = await signInWithSupabase(email, password);
-    if (err) setError(err);
+    setNotice(null);
+    if (authMode === 'signin') {
+      const err = await signInWithSupabase(email, password);
+      if (err) setError(err);
+    } else {
+      const err = await signUpWithSupabase(email, password, fullName);
+      if (err) {
+        setError(err);
+      } else {
+        setNotice('Account created! If email confirmation is enabled in Supabase, check your inbox before signing in.');
+      }
+    }
     setSubmitting(false);
   };
 
@@ -43,7 +56,7 @@ const SupabaseLoginGate: React.FC = () => {
         aria-hidden="true"
         className="pointer-events-none select-none absolute w-[420px] h-[420px] object-contain opacity-[0.07]"
       />
-      <div className="relative z-10 max-w-md w-full bg-white/85 backdrop-blur-xl border border-white/50 rounded-2xl shadow-2xl p-7 space-y-6">
+      <div className="relative z-10 max-w-md w-full bg-white/85 backdrop-blur-xl border border-white/50 rounded-2xl shadow-2xl p-7 space-y-5">
         <div className="space-y-2 text-center">
           <img
             src="/brand/hbt-logo.png"
@@ -54,7 +67,48 @@ const SupabaseLoginGate: React.FC = () => {
             HBT ONE — Construction CRM &amp; Site Management
           </p>
         </div>
+
+        <div className="grid grid-cols-2 rounded-xl bg-[#F5F7F9] p-1 border border-slate-200 text-xs font-bold">
+          <button
+            type="button"
+            onClick={() => {
+              setAuthMode('signin');
+              setError(null);
+            }}
+            className={`py-2 rounded-lg transition-colors ${
+              authMode === 'signin' ? 'bg-[#102A43] text-white' : 'text-[#102A43]'
+            }`}
+          >
+            Staff Sign In
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setAuthMode('signup');
+              setError(null);
+            }}
+            className={`py-2 rounded-lg transition-colors ${
+              authMode === 'signup' ? 'bg-[#269DA5] text-white' : 'text-[#102A43]'
+            }`}
+          >
+            Create Account
+          </button>
+        </div>
+
         <form onSubmit={handleSubmit} className="space-y-4">
+          {authMode === 'signup' && (
+            <div>
+              <label className="block text-sm font-semibold text-[#102A43] mb-1">Full Name</label>
+              <input
+                required
+                type="text"
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
+                placeholder="e.g. Harishh Kumar"
+                className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm"
+              />
+            </div>
+          )}
           <div>
             <label className="block text-sm font-semibold text-[#102A43] mb-1">Staff Email</label>
             <input
@@ -62,7 +116,7 @@ const SupabaseLoginGate: React.FC = () => {
               type="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+              className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm"
             />
           </div>
           <div>
@@ -70,19 +124,29 @@ const SupabaseLoginGate: React.FC = () => {
             <input
               required
               type="password"
+              minLength={6}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+              className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm"
             />
           </div>
           {error && <div className="text-xs font-semibold text-red-600">{error}</div>}
+          {notice && (
+            <div className="text-xs font-semibold text-[#146C73] bg-[#E6F6F7] border border-[#A7E1E5] rounded-lg p-2.5">
+              {notice}
+            </div>
+          )}
           <button
             type="submit"
             disabled={submitting}
             className="w-full py-3 rounded-xl bg-[#269DA5] hover:bg-[#1E7F86] text-white font-bold text-sm inline-flex items-center justify-center gap-2 transition-colors"
           >
             <Lock className="w-4 h-4" />
-            {submitting ? 'Signing in...' : 'Sign In to HBT ONE'}
+            {submitting
+              ? 'Please wait...'
+              : authMode === 'signin'
+              ? 'Sign In to HBT ONE'
+              : 'Create HBT ONE Account'}
           </button>
         </form>
       </div>
