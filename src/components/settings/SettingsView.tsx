@@ -1,9 +1,10 @@
 import React from 'react';
-import { Database, Languages, Shield, RotateCcw, History } from 'lucide-react';
+import { Database, Languages, Shield, RotateCcw, History, Download } from 'lucide-react';
 import { useCRM } from '../../context/CRMContext';
 import { ROLE_LABELS } from '../../i18n/translations';
 import { UserRole } from '../../types/hbt';
 import { formatDate } from '../../lib/format';
+import { exportTempDbToSupabaseSQL } from '../../lib/supabaseExport';
 import { Card } from '../ui/CommonUI';
 
 export const SettingsView: React.FC = () => {
@@ -56,33 +57,54 @@ export const SettingsView: React.FC = () => {
           </div>
         </Card>
 
-        <Card title="Supabase PostgreSQL & RLS Status" subtitle="Backend connection & security mode">
+        <Card title="Database Status & Future Supabase Migration" subtitle="Persistent Temporary Local DB (IndexedDB) ready for future Supabase cutover">
           <div className="space-y-3 text-sm">
             <div className="flex items-center gap-2 font-semibold">
-              <Database className={`w-5 h-5 ${isLiveSupabase ? 'text-[#269DA5]' : 'text-amber-600'}`} />
+              <Database className="w-5 h-5 text-[#269DA5]" />
               {isLiveSupabase
                 ? 'Connected to Live Supabase PostgreSQL + Row Level Security'
-                : 'Local Preview Database Mode (.env not configured yet)'}
+                : 'Active: Persistent Temporary Local Database (IndexedDB)'}
             </div>
             {!isLiveSupabase && (
-              <div className="p-3.5 rounded-xl hbt-glass-inner border border-slate-200 text-xs text-slate-700 space-y-1.5">
+              <div className="p-3.5 rounded-xl hbt-glass-inner border border-slate-200 text-xs text-slate-700 space-y-2.5">
+                <div className="grid grid-cols-3 gap-2 text-center">
+                  <div className="p-2 rounded-lg bg-white/75">
+                    <div className="font-bold text-[#102A43] text-sm">{state.customers.length}</div>
+                    <div className="text-[11px] text-slate-500">Customers</div>
+                  </div>
+                  <div className="p-2 rounded-lg bg-white/75">
+                    <div className="font-bold text-[#269DA5] text-sm">{state.payments.length}</div>
+                    <div className="text-[11px] text-slate-500">Payments</div>
+                  </div>
+                  <div className="p-2 rounded-lg bg-white/75">
+                    <div className="font-bold text-[#102A43] text-sm">{state.workEnquiries.length}</div>
+                    <div className="text-[11px] text-slate-500">Enquiries</div>
+                  </div>
+                </div>
                 <p>
-                  To connect your live Supabase database, run{' '}
-                  <code className="px-1.5 py-0.5 rounded bg-white border">
-                    supabase/migrations/001_hbt_one_schema.sql
-                  </code>{' '}
-                  in Supabase SQL Editor, then add <code className="px-1.5 py-0.5 rounded bg-white border">VITE_SUPABASE_URL</code>{' '}
-                  and <code className="px-1.5 py-0.5 rounded bg-white border">VITE_SUPABASE_ANON_KEY</code> to{' '}
-                  <code className="px-1.5 py-0.5 rounded bg-white border">.env</code>.
+                  All entries, signatures, photos &amp; follow-ups are saved persistently in your browser&apos;s IndexedDB
+                  database right now. Whenever you are ready to switch to <strong>Supabase</strong> in the future:
+                  run <code className="px-1.5 py-0.5 rounded bg-white border">supabase/SETUP_ALL.sql</code>, export
+                  your current records below, and add your keys to <code className="px-1.5 py-0.5 rounded bg-white border">.env</code>.
                 </p>
-                <button
-                  type="button"
-                  onClick={resetPreviewData}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white font-semibold text-slate-700 hover:text-red-600 mt-1"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  Reset Local Preview Data
-                </button>
+                <div className="flex flex-wrap gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => exportTempDbToSupabaseSQL(state)}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#269DA5] hover:bg-[#1E7F86] text-white font-semibold"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    Export SQL Seed for Future Supabase
+                  </button>
+                  <button
+                    type="button"
+                    onClick={resetPreviewData}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 bg-white font-semibold text-slate-700 hover:text-red-600"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    Reset Temporary DB
+                  </button>
+                </div>
               </div>
             )}
           </div>

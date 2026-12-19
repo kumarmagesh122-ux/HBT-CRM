@@ -59,7 +59,7 @@ export const translations = {
     noNotifications: 'All caught up! No pending alerts.',
     draftSaved: 'Draft auto-saved',
     onlineSupabase: 'Live Supabase DB',
-    sandboxMode: 'Local Preview DB',
+    sandboxMode: 'Temporary Local DB',
     // Dashboard 5 core questions + metrics
     dash_title: 'Company Overview',
     dash_subtitle: 'Clear view of active projects, collections, sites and approvals',
@@ -144,7 +144,7 @@ export const translations = {
     noNotifications: 'நிலுவையில் அறிவிப்புகள் எதுவுமில்லை.',
     draftSaved: 'வரைவு தானாக சேமிக்கப்பட்டது',
     onlineSupabase: 'நேரலை Supabase DB',
-    sandboxMode: 'உள்ளூர் முன்னோட்ட DB',
+    sandboxMode: 'தற்காலிக உள்ளூர் DB',
     // Dashboard
     dash_title: 'நிறுவனத்தின் சுருக்கம்',
     dash_subtitle: 'நடப்புத் திட்டங்கள், வசூல், தள நிலை மற்றும் ஒப்புதல்கள்',

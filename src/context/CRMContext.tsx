@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Agreement,
   AppNotification,
@@ -33,6 +33,7 @@ import {
 import { INITIAL_PREVIEW_STATE } from '../data/seedData';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { nextSequentialCode, todayISO } from '../lib/format';
+import { clearTempDatabase, loadTempDatabase, saveTempDatabase } from '../lib/tempDb';
 
 const PREVIEW_STORAGE_KEY = 'hbt_one_crm_state_v1';
 const LANG_STORAGE_KEY = 'hbt_one_language';
@@ -194,6 +195,7 @@ function loadPreviewState(): CRMState {
 
 export const CRMProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [state, setState] = useState<CRMState>(() => loadPreviewState());
+  const tempDbReadyRef = useRef<boolean>(false);
   const [language, setLanguageState] = useState<Language>(() => {
     const saved = localStorage.getItem(LANG_STORAGE_KEY);
     return saved === 'ta' ? 'ta' : 'en';
@@ -211,14 +213,24 @@ export const CRMProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     localStorage.setItem(LANG_STORAGE_KEY, lang);
   };
 
-  // Persist local preview state whenever not running against live Supabase
+  // Hydrate and persist Temporary Local Database (IndexedDB) when Supabase is not configured yet
   useEffect(() => {
-    if (!isSupabaseConfigured) {
-      try {
-        localStorage.setItem(PREVIEW_STORAGE_KEY, JSON.stringify(state));
-      } catch {
-        // ignore quota limits
+    if (isSupabaseConfigured) return;
+    let active = true;
+    loadTempDatabase().then((loaded) => {
+      if (active) {
+        setState(loaded);
+        tempDbReadyRef.current = true;
       }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isSupabaseConfigured && tempDbReadyRef.current) {
+      saveTempDatabase(state);
     }
   }, [state]);
 
@@ -1353,7 +1365,7 @@ export const CRMProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const resetPreviewData = () => {
-    localStorage.removeItem(PREVIEW_STORAGE_KEY);
+    clearTempDatabase();
     setState(INITIAL_PREVIEW_STATE);
   };
 
