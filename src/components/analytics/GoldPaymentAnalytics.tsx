@@ -49,6 +49,7 @@ export const GoldPaymentAnalytics: React.FC = () => {
 
   const [period, setPeriod] = useState<AnalyticsPeriod>('month');
   const [metric, setMetric] = useState<AnalyticsMetric>('collections');
+  const [chartMode, setChartMode] = useState<'rate_trend' | 'period_bars'>('rate_trend');
   const [anchorDate, setAnchorDate] = useState<string>(() => {
     const latest = [...state.payments].sort((a, b) => b.payment_date.localeCompare(a.payment_date))[0];
     return latest?.payment_date || todayISO();
@@ -100,24 +101,28 @@ export const GoldPaymentAnalytics: React.FC = () => {
 
   // SVG Chart Geometry
   const svgW = 860;
-  const svgH = 290;
-  const padL = 72;
-  const padR = 26;
-  const padT = 24;
+  const svgH = 300;
+  const padL = 74;
+  const padR = 78;
+  const padT = 26;
   const padB = 42;
   const plotW = svgW - padL - padR;
   const plotH = svgH - padT - padB;
 
-  const maxVal = Math.max(100000, ...analytics.points.map((p) => p.value));
+  const plottedValues = analytics.points.map((p) =>
+    chartMode === 'rate_trend' ? p.cumulativeValue : p.value
+  );
+  const maxVal = Math.max(100000, ...plottedValues);
   const niceMax = Math.ceil(maxVal / 100000) * 100000;
 
   const coords = analytics.points.map((pt, idx) => {
+    const val = chartMode === 'rate_trend' ? pt.cumulativeValue : pt.value;
     const x =
       analytics.points.length <= 1
         ? padL + plotW / 2
         : padL + (idx / (analytics.points.length - 1)) * plotW;
-    const y = padT + plotH - (pt.value / niceMax) * plotH;
-    return { x, y };
+    const y = padT + plotH - (val / niceMax) * plotH;
+    return { x, y, val };
   });
 
   const linePath = buildSmoothSvgPath(coords);
@@ -131,26 +136,55 @@ export const GoldPaymentAnalytics: React.FC = () => {
     y: padT + plotH - frac * plotH,
   }));
 
+  const refHighVal = chartMode === 'rate_trend' ? analytics.periodTotal : analytics.periodHigh;
+  const refAvgVal =
+    chartMode === 'rate_trend'
+      ? Math.round(
+          plottedValues.reduce((s, v) => s + v, 0) / Math.max(1, plottedValues.length)
+        )
+      : analytics.averagePerActiveBucket;
+  const refHighY = padT + plotH - (refHighVal / niceMax) * plotH;
+  const refAvgY = padT + plotH - (refAvgVal / niceMax) * plotH;
+
+  const latestActiveIdx = (() => {
+    for (let i = analytics.points.length - 1; i >= 0; i--) {
+      if (analytics.points[i].value > 0) return i;
+    }
+    return analytics.points.length - 1;
+  })();
+
   const hoveredPoint = hoveredIdx !== null ? analytics.points[hoveredIdx] : null;
   const hoveredCoord = hoveredIdx !== null ? coords[hoveredIdx] : null;
 
   const handleExportPDF = () => {
     generateTabularReportPDF({
-      title: `Payment Analytics (${metric.toUpperCase()} — ${period.toUpperCase()})`,
+      title: `Payment Rate Analytics (${metric.toUpperCase()} — ${period.toUpperCase()})`,
       subtitle: `${analytics.periodRangeLabel} | Period Total: ${formatINR(analytics.periodTotal)}`,
-      columns: ['Period Bucket', 'Date Range', 'Entries', 'Verified Amount'],
-      rows: analytics.points.map((pt) => [pt.label, pt.dateLabel, pt.count, formatINR(pt.value)]),
-      filename: `HBT-Gold-Analytics-${period}-${anchorDate}.pdf`,
+      columns: ['Period Bucket', 'Date Range', 'Entries', 'Slot Amount', 'Cumulative Trend'],
+      rows: analytics.points.map((pt) => [
+        pt.label,
+        pt.dateLabel,
+        pt.count,
+        formatINR(pt.value),
+        formatINR(pt.cumulativeValue),
+      ]),
+      filename: `HBT-Gold-Rate-Analytics-${period}-${anchorDate}.pdf`,
     });
   };
 
   const handleExportWord = () => {
     generateTabularReportWord({
-      title: `Payment Analytics (${metric.toUpperCase()} — ${period.toUpperCase()})`,
+      title: `Payment Rate Analytics (${metric.toUpperCase()} — ${period.toUpperCase()})`,
       subtitle: `${analytics.periodRangeLabel} | Period Total: ${formatINR(analytics.periodTotal)}`,
-      columns: ['Period Bucket', 'Date Range', 'Entries', 'Verified Amount'],
-      rows: analytics.points.map((pt) => [pt.label, pt.dateLabel, pt.count, formatINR(pt.value)]),
-      filename: `HBT-Gold-Analytics-${period}-${anchorDate}.docx`,
+      columns: ['Period Bucket', 'Date Range', 'Entries', 'Slot Amount', 'Cumulative Trend'],
+      rows: analytics.points.map((pt) => [
+        pt.label,
+        pt.dateLabel,
+        pt.count,
+        formatINR(pt.value),
+        formatINR(pt.cumulativeValue),
+      ]),
+      filename: `HBT-Gold-Rate-Analytics-${period}-${anchorDate}.docx`,
     });
   };
 
@@ -160,7 +194,8 @@ export const GoldPaymentAnalytics: React.FC = () => {
         Bucket: pt.label,
         DateRange: pt.dateLabel,
         Transactions: pt.count,
-        AmountINR: pt.value,
+        SlotAmountINR: pt.value,
+        CumulativeTrendINR: pt.cumulativeValue,
       }))
     );
     const wb = XLSX.utils.book_new();
@@ -413,32 +448,97 @@ export const GoldPaymentAnalytics: React.FC = () => {
           </div>
         </div>
 
-        {/* Period Total Headline */}
-        <div className="flex flex-wrap items-baseline justify-between gap-3 pt-4 pb-2">
-          <div>
-            <div className="text-xs font-bold uppercase tracking-wider text-slate-500">
-              {period.toUpperCase()} TOTAL • {metric.toUpperCase()}
+        {/* Gold Rate Analysis Ticker Header */}
+        <div className="flex flex-wrap items-center justify-between gap-4 pt-4 pb-3">
+          <div className="flex flex-wrap items-center gap-4">
+            <div>
+              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-500">
+                <span className="inline-block w-2.5 h-2.5 rounded-full" style={{ backgroundColor: GOLD }} />
+                {period.toUpperCase()} {metric.toUpperCase()} RATE TREND
+              </div>
+              <div className="flex items-baseline gap-3 mt-0.5">
+                <span className="text-3xl font-bold text-[#102A43]">{formatINR(analytics.periodTotal)}</span>
+                {analytics.percentChange !== null && (
+                  <span
+                    className={`inline-flex items-center gap-0.5 px-2.5 py-0.5 rounded-full text-xs font-bold border ${
+                      analytics.percentChange >= 0
+                        ? 'bg-[#E6F6F7] text-[#146C73] border-[#A7E1E5]'
+                        : 'bg-red-50 text-red-700 border-red-200'
+                    }`}
+                  >
+                    {analytics.percentChange >= 0 ? (
+                      <ArrowUpRight className="w-3.5 h-3.5" />
+                    ) : (
+                      <ArrowDownRight className="w-3.5 h-3.5" />
+                    )}
+                    {analytics.percentChange >= 0 ? '+' : ''}
+                    {analytics.percentChange}% vs prev {period}
+                  </span>
+                )}
+              </div>
             </div>
-            <div className="text-3xl font-bold text-[#102A43] mt-0.5">{formatINR(analytics.periodTotal)}</div>
+
+            {/* High / Low / Avg Ticker Pills */}
+            <div className="flex flex-wrap gap-2 text-xs">
+              <div className="px-3 py-1.5 rounded-xl hbt-glass-inner">
+                <span className="text-slate-500">Peak: </span>
+                <strong className="text-[#9F781E]">{formatINR(analytics.periodHigh)}</strong>
+              </div>
+              <div className="px-3 py-1.5 rounded-xl hbt-glass-inner">
+                <span className="text-slate-500">Low: </span>
+                <strong className="text-[#102A43]">{formatINR(analytics.periodLow)}</strong>
+              </div>
+              <div className="px-3 py-1.5 rounded-xl hbt-glass-inner">
+                <span className="text-slate-500">Slot Avg: </span>
+                <strong className="text-[#269DA5]">{formatINR(analytics.averagePerActiveBucket)}</strong>
+              </div>
+            </div>
           </div>
-          <div className="text-xs text-slate-500 flex items-center gap-2">
-            <span className="inline-block w-3 h-3 rounded-full" style={{ backgroundColor: GOLD }} />
-            Click any gold data point to inspect transactions
+
+          {/* Chart Style Switcher */}
+          <div className="flex items-center gap-1.5 rounded-xl bg-[#F5F7F9] p-1 border border-slate-200 text-xs font-bold">
+            <button
+              type="button"
+              onClick={() => setChartMode('rate_trend')}
+              className={`px-3 py-1.5 rounded-lg transition-colors ${
+                chartMode === 'rate_trend'
+                  ? 'bg-[#C69A32] text-white shadow-sm'
+                  : 'text-[#102A43] hover:bg-white'
+              }`}
+            >
+              Gold Rate Trend
+            </button>
+            <button
+              type="button"
+              onClick={() => setChartMode('period_bars')}
+              className={`px-3 py-1.5 rounded-lg transition-colors ${
+                chartMode === 'period_bars'
+                  ? 'bg-[#102A43] text-white shadow-sm'
+                  : 'text-[#102A43] hover:bg-white'
+              }`}
+            >
+              Period Bars
+            </button>
           </div>
         </div>
 
-        {/* Interactive Gold Line + Gradient Area SVG Chart */}
+        {/* Interactive Gold Rate Line + Gradient Area SVG Chart */}
         <div className="relative hbt-glass-inner rounded-xl p-2 overflow-x-auto">
           <svg
             viewBox={`0 0 ${svgW} ${svgH}`}
-            className="w-full min-w-[600px] h-72 select-none"
+            className="w-full min-w-[620px] h-76 select-none"
             role="img"
-            aria-label="HBT ONE Gold Payment Analytics Chart"
+            aria-label="HBT ONE Gold Rate Payment Analytics Chart"
           >
             <defs>
               <linearGradient id="hbtGoldArea" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor={GOLD} stopOpacity="0.28" />
-                <stop offset="100%" stopColor={GOLD} stopOpacity="0.02" />
+                <stop offset="0%" stopColor={GOLD} stopOpacity="0.38" />
+                <stop offset="55%" stopColor="#F5D076" stopOpacity="0.16" />
+                <stop offset="100%" stopColor={GOLD} stopOpacity="0.01" />
+              </linearGradient>
+              <linearGradient id="hbtGoldBar" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor={GOLD} stopOpacity="0.65" />
+                <stop offset="100%" stopColor={GOLD} stopOpacity="0.15" />
               </linearGradient>
             </defs>
 
@@ -471,6 +571,64 @@ export const GoldPaymentAnalytics: React.FC = () => {
               </g>
             ))}
 
+            {/* Peak & Average Reference Lines (Gold Rate Style) */}
+            {refHighVal > 0 && (
+              <g>
+                <line
+                  x1={padL}
+                  y1={refHighY}
+                  x2={svgW - padR}
+                  y2={refHighY}
+                  stroke={GOLD_DARK}
+                  strokeDasharray="5 4"
+                  strokeWidth="1.1"
+                  opacity="0.7"
+                />
+                <rect x={svgW - padR + 4} y={refHighY - 9} width="70" height="18" rx="6" fill="#FDF6E2" stroke={GOLD} />
+                <text x={svgW - padR + 39} y={refHighY + 3.5} textAnchor="middle" fontSize="9.5" fontWeight="700" fill={GOLD_DARK}>
+                  Peak {refHighVal >= 100000 ? `${(refHighVal / 100000).toFixed(1)}L` : `${Math.round(refHighVal / 1000)}k`}
+                </text>
+              </g>
+            )}
+
+            {refAvgVal > 0 && Math.abs(refAvgY - refHighY) > 20 && (
+              <g>
+                <line
+                  x1={padL}
+                  y1={refAvgY}
+                  x2={svgW - padR}
+                  y2={refAvgY}
+                  stroke={TEAL}
+                  strokeDasharray="3 4"
+                  strokeWidth="1.1"
+                  opacity="0.75"
+                />
+                <rect x={svgW - padR + 4} y={refAvgY - 9} width="70" height="18" rx="6" fill="#E6F6F7" stroke={TEAL} />
+                <text x={svgW - padR + 39} y={refAvgY + 3.5} textAnchor="middle" fontSize="9.5" fontWeight="700" fill="#146C73">
+                  Avg {refAvgVal >= 100000 ? `${(refAvgVal / 100000).toFixed(1)}L` : `${Math.round(refAvgVal / 1000)}k`}
+                </text>
+              </g>
+            )}
+
+            {/* Optional Period Bars in Bar+Line Mode */}
+            {chartMode === 'period_bars' &&
+              analytics.points.map((pt, idx) => {
+                const c = coords[idx];
+                const barW = Math.max(8, Math.min(34, plotW / Math.max(1, analytics.points.length) - 8));
+                const barH = Math.max(0, padT + plotH - c.y);
+                return (
+                  <rect
+                    key={`bar-${pt.key}`}
+                    x={c.x - barW / 2}
+                    y={c.y}
+                    width={barW}
+                    height={barH}
+                    rx="4"
+                    fill="url(#hbtGoldBar)"
+                  />
+                );
+              })}
+
             {/* Gold Gradient Area Fill */}
             {areaPath && <path d={areaPath} fill="url(#hbtGoldArea)" />}
 
@@ -480,30 +638,43 @@ export const GoldPaymentAnalytics: React.FC = () => {
                 d={linePath}
                 fill="none"
                 stroke={GOLD}
-                strokeWidth="3.2"
+                strokeWidth="3.4"
                 strokeLinecap="round"
                 strokeLinejoin="round"
               />
             )}
 
-            {/* Vertical Hover Crosshair */}
+            {/* Vertical & Horizontal Hover Crosshair */}
             {hoveredCoord && (
-              <line
-                x1={hoveredCoord.x}
-                y1={padT}
-                x2={hoveredCoord.x}
-                y2={padT + plotH}
-                stroke={TEAL}
-                strokeWidth="1.2"
-                strokeDasharray="3 3"
-              />
+              <g>
+                <line
+                  x1={hoveredCoord.x}
+                  y1={padT}
+                  x2={hoveredCoord.x}
+                  y2={padT + plotH}
+                  stroke={TEAL}
+                  strokeWidth="1.2"
+                  strokeDasharray="3 3"
+                />
+                <line
+                  x1={padL}
+                  y1={hoveredCoord.y}
+                  x2={svgW - padR}
+                  y2={hoveredCoord.y}
+                  stroke={GOLD_DARK}
+                  strokeWidth="1"
+                  strokeDasharray="3 3"
+                  opacity="0.6"
+                />
+              </g>
             )}
 
-            {/* Gold Data Point Indicators & X-Axis Labels */}
+            {/* Gold Data Point Indicators & Halo Ring */}
             {analytics.points.map((pt, idx) => {
               const c = coords[idx];
               const isHovered = hoveredIdx === idx;
               const isSelected = selectedBucket?.key === pt.key;
+              const isSpotlight = isHovered || isSelected || (hoveredIdx === null && idx === latestActiveIdx);
               return (
                 <g
                   key={pt.key}
@@ -512,15 +683,17 @@ export const GoldPaymentAnalytics: React.FC = () => {
                   onMouseLeave={() => setHoveredIdx(null)}
                   onClick={() => setSelectedBucket(pt)}
                 >
-                  {/* Invisible wider hit target */}
-                  <circle cx={c.x} cy={c.y} r="14" fill="transparent" />
+                  <circle cx={c.x} cy={c.y} r="15" fill="transparent" />
+                  {isSpotlight && (
+                    <circle cx={c.x} cy={c.y} r="11" fill={GOLD} fillOpacity="0.22" />
+                  )}
                   <circle
                     cx={c.x}
                     cy={c.y}
-                    r={isHovered || isSelected ? 7 : pt.value > 0 ? 5.2 : 3.2}
-                    fill={pt.value > 0 ? GOLD : '#FFFFFF'}
-                    stroke={isHovered || isSelected ? NAVY : GOLD_DARK}
-                    strokeWidth={isHovered || isSelected ? 2.5 : 2}
+                    r={isSpotlight ? 6.8 : pt.value > 0 ? 4.8 : 3}
+                    fill={pt.value > 0 || chartMode === 'rate_trend' ? GOLD : '#FFFFFF'}
+                    stroke={isSpotlight ? NAVY : GOLD_DARK}
+                    strokeWidth={isSpotlight ? 2.4 : 1.8}
                   />
                   {pt.shortLabel && (
                     <text
@@ -528,8 +701,8 @@ export const GoldPaymentAnalytics: React.FC = () => {
                       y={svgH - 12}
                       textAnchor="middle"
                       fontSize="11"
-                      fontWeight={isHovered || isSelected ? '700' : '600'}
-                      fill={isHovered || isSelected ? NAVY : '#475569'}
+                      fontWeight={isSpotlight ? '700' : '600'}
+                      fill={isSpotlight ? NAVY : '#475569'}
                     >
                       {pt.shortLabel}
                     </text>
@@ -542,12 +715,15 @@ export const GoldPaymentAnalytics: React.FC = () => {
           {/* Interactive Frosted Glass Hover Tooltip */}
           {hoveredPoint && hoveredCoord && (
             <div
-              className="pointer-events-none absolute top-3 right-4 bg-[#102A43]/90 backdrop-blur-md text-white rounded-xl shadow-xl px-4 py-3 text-xs max-w-xs border border-[#269DA5]/40"
+              className="pointer-events-none absolute top-3 left-20 bg-[#102A43]/90 backdrop-blur-md text-white rounded-xl shadow-xl px-4 py-3 text-xs max-w-xs border border-[#C69A32]/50"
             >
               <div className="font-bold text-[#E6F6F7]">{hoveredPoint.label}</div>
-              <div className="text-lg font-bold text-[#F5D076] mt-0.5">{formatINR(hoveredPoint.value)}</div>
+              <div className="text-lg font-bold text-[#F5D076] mt-0.5">
+                {formatINR(chartMode === 'rate_trend' ? hoveredPoint.cumulativeValue : hoveredPoint.value)}
+              </div>
               <div className="text-slate-300 mt-0.5">
-                {hoveredPoint.count} {hoveredPoint.count === 1 ? 'entry' : 'entries'} • {hoveredPoint.dateLabel}
+                Slot: <strong className="text-white">{formatINR(hoveredPoint.value)}</strong> •{' '}
+                {hoveredPoint.count} {hoveredPoint.count === 1 ? 'entry' : 'entries'}
               </div>
               {hoveredPoint.transactions.slice(0, 2).map((tx) => (
                 <div key={tx.id} className="mt-1.5 pt-1.5 border-t border-white/15 text-[11px]">

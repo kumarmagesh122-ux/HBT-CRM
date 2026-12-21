@@ -27,6 +27,7 @@ export interface AnalyticsBucketPoint {
   shortLabel: string;
   dateLabel: string;
   value: number;
+  cumulativeValue: number;
   count: number;
   transactions: Array<{
     id: string;
@@ -51,6 +52,8 @@ export interface AnalyticsResult {
   totalExpenses: number;
   totalOutstanding: number;
   averagePerActiveBucket: number;
+  periodHigh: number;
+  periodLow: number;
   highestBucket: AnalyticsBucketPoint | null;
   // Forecasting / Estimation
   expectedWeekly: number;
@@ -172,6 +175,7 @@ export function computePaymentAnalytics(params: {
       shortLabel: hr % 3 === 0 ? formatHourLabel(hr) : '',
       dateLabel: dayIso,
       value: 0,
+      cumulativeValue: 0,
       count: 0,
       transactions: [],
     }));
@@ -201,6 +205,7 @@ export function computePaymentAnalytics(params: {
         shortLabel: dl,
         dateLabel: iso,
         value: 0,
+        cumulativeValue: 0,
         count: 0,
         transactions: [],
       };
@@ -238,6 +243,7 @@ export function computePaymentAnalytics(params: {
       shortLabel: wr.shortLabel,
       dateLabel: `${monthNamesShort(m)} ${wr.start}–${Math.min(wr.end, daysInMonth)}, ${y}`,
       value: 0,
+      cumulativeValue: 0,
       count: 0,
       transactions: [],
     }));
@@ -255,6 +261,7 @@ export function computePaymentAnalytics(params: {
       shortLabel: monthNamesShort(idx),
       dateLabel: `${monthNamesShort(idx)} ${y}`,
       value: 0,
+      cumulativeValue: 0,
       count: 0,
       transactions: [],
     }));
@@ -363,10 +370,20 @@ export function computePaymentAnalytics(params: {
     }
   }
 
+  // Compute running cumulative trend values across the period
+  let runningSum = 0;
+  for (const b of buckets) {
+    runningSum += b.value;
+    b.cumulativeValue = runningSum;
+  }
+
   const periodTotal = buckets.reduce((s, b) => s + b.value, 0);
   const activeBuckets = buckets.filter((b) => b.value > 0);
   const averagePerActiveBucket =
     activeBuckets.length > 0 ? Math.round(periodTotal / activeBuckets.length) : 0;
+
+  const periodHigh = activeBuckets.length > 0 ? Math.max(...activeBuckets.map((b) => b.value)) : 0;
+  const periodLow = activeBuckets.length > 0 ? Math.min(...activeBuckets.map((b) => b.value)) : 0;
 
   const highestBucket =
     activeBuckets.length > 0
@@ -418,6 +435,8 @@ export function computePaymentAnalytics(params: {
     totalExpenses,
     totalOutstanding,
     averagePerActiveBucket,
+    periodHigh,
+    periodLow,
     highestBucket,
     expectedWeekly,
     expectedMonthly,
